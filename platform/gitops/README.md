@@ -155,7 +155,9 @@ applications are instrumented to export OTLP.
 Loki and Tempo each use a single replica, a 5 GiB `local-path` volume, and
 three-day retention. This is a small-cluster setup, not an HA design; the
 local-path data is tied to the node that hosts each volume. The OTLP receiver
-is cluster-internal and is not exposed through the Gateway.
+is cluster-internal and is not exposed through the Gateway. Loki is configured
+for single-tenant use without tenant authentication; do not expose its
+Gateway publicly without adding authentication.
 
 ## Accessing Argo CD
 
