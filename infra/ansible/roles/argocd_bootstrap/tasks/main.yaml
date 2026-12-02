@@ -40,7 +40,7 @@
   register: argocd_bootstrap_install_apply
   changed_when: >-
     argocd_bootstrap_install_apply.stdout_lines |
-    select('search', '(created|configured|serverside\\-applied)$') | list | length > 0
+    select('search', '(created|configured|serverside-applied)$') | list | length > 0
   # Client-side "kubectl apply" stores a full last-applied-configuration
   # annotation, which overflows the 262144-byte annotation limit for the
   # ApplicationSet CRD. Server-side apply (recommended by the upstream Argo CD
@@ -58,6 +58,30 @@
   retries: 3
   delay: 10
   until: argocd_bootstrap_rollout.rc == 0
+
+- name: Scale down Argo CD components this lab does not use
+  ansible.builtin.command:
+    cmd: >-
+      /usr/local/bin/kubectl -n {{ argocd_namespace }} scale deployment/{{ item }} --replicas=0
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop: "{{ argocd_scaled_down_deployments }}"
+  register: argocd_bootstrap_scale
+  changed_when: "'scaled' in argocd_bootstrap_scale.stdout"
+  # Note: re-running the install task above resets replicas; this task then
+  # scales them down again.
+
+- name: Set Argo CD resource requests and limits
+  ansible.builtin.command:
+    cmd: >-
+      /usr/local/bin/kubectl -n {{ argocd_namespace }} set resources
+      {{ item.kind }}/{{ item.name }} --containers='*'
+      --requests={{ item.requests }} --limits={{ item.limits }}
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop: "{{ argocd_resources }}"
+  register: argocd_bootstrap_resources
+  changed_when: "'resource requirements updated' in argocd_bootstrap_resources.stdout"
 
 - name: Check whether the initial admin secret still exists
   ansible.builtin.command:

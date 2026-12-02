@@ -23,9 +23,11 @@ variable "vm_name" {
 }
 
 variable "vm_memory_mb" {
-  description = "Memory size for the VM in megabytes."
-  type        = number
-  default     = 4096
+  description = "Memory size per VM in MiB, ordered by node index (server first, then agents)."
+  type        = list(number)
+  # 8 GiB total on a 15 GiB host: leaves ~7 GiB for the workstation so the
+  # host stops swapping. Server: control plane + embedded etcd + Argo CD.
+  default = [3072, 2560, 2560]
 }
 
 variable "vm_count" {

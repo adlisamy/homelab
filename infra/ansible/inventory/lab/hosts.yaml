@@ -4,16 +4,16 @@ all:
     k3s_servers:
       hosts:
         k3s-node-01:
-          ansible_host: 192.168.56.75
+          ansible_host: 192.168.56.11
           ansible_user: ubuntu
           ansible_ssh_private_key_file: ~/.ssh/kvm_ed25519
     k3s_agents:
       hosts:
         k3s-node-02:
-          ansible_host: 192.168.56.101
+          ansible_host: 192.168.56.184
           ansible_user: ubuntu
           ansible_ssh_private_key_file: ~/.ssh/kvm_ed25519
         k3s-node-03:
-          ansible_host: 192.168.56.121
+          ansible_host: 192.168.56.161
           ansible_user: ubuntu
           ansible_ssh_private_key_file: ~/.ssh/kvm_ed25519

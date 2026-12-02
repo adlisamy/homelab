@@ -30,6 +30,26 @@ spec:
       values: |
         crds:
           enabled: true
+        resources:
+          requests:
+            cpu: 20m
+            memory: 48Mi
+          limits:
+            memory: 192Mi
+        webhook:
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+        cainjector:
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 192Mi
   destination:
     server: https://kubernetes.default.svc
     namespace: cert-manager

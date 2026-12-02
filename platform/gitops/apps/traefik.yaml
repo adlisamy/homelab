@@ -64,6 +64,12 @@ spec:
           name: traefik
         gateway:
           enabled: false
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
         priorityClassName: system-cluster-critical
         tolerations:
           - key: CriticalAddonsOnly

@@ -19,16 +19,14 @@ again must not be used to push platform manifests.
 
 ## Current state
 
-- Cluster: 3-node k3s, Argo CD `v3.5.3` in namespace `argocd`, all components
-  healthy, no `Application` objects yet.
-- Ingress: k3s ships Traefik as an addon (`IngressClass traefik`, default),
-  deployed by the k3s `traefik` and `traefik-crd` HelmCharts in `kube-system`.
-  It is *not* yet configured for Gateway API, and it is *not* yet owned by
-  Argo CD.
-- Those same k3s charts own the Gateway API CRDs and the `traefik.io` /
-  `hub.traefik.io` CRDs. No `GatewayClass` exists until a Traefik with
-  `providers.kubernetesGateway.enabled` is running.
-- cert-manager is not installed.
+- Cluster: 3-node k3s (1 server with embedded etcd, 2 agents), Calico CNI,
+  Argo CD `v3.5.3` in namespace `argocd` (Dex and notifications scaled to 0).
+- The k3s Traefik addon is disabled from the first boot, so a rebuilt cluster
+  has **no ingress until Argo CD syncs the `traefik` Application**. On a fresh
+  cluster the maintenance-window steps below do not apply: create the
+  `repo-homelab` Secret, then apply `platform/gitops/root-app.yaml`.
+- The steps below are kept for migrating an existing cluster that still runs
+  the k3s Traefik addon.
 
 ## Procedure
 

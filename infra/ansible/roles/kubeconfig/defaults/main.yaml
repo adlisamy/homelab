@@ -1,0 +1,5 @@
+---
+kubeconfig_local_path: "{{ lookup('env', 'HOME') }}/.kube/config"
+kubeconfig_context: homelab
+kubeconfig_kubectl_version: "{{ k3s_version | regex_replace('\\+k3s[0-9]+$', '') }}"
+kubeconfig_kubectl_path: "{{ lookup('env', 'HOME') }}/.local/bin/kubectl"
