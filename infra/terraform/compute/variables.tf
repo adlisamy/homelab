@@ -4,8 +4,8 @@ variable "name" {
 }
 
 variable "memory_mb" {
-  description = "Memory size for the VM in megabytes."
-  type        = number
+  description = "Memory sizes per VM in megabytes, ordered by node index."
+  type        = list(number)
 }
 
 variable "vcpu" {

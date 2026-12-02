@@ -34,58 +34,43 @@ delete lock files. If the lock is held unusually long, identify the holder with
 
 
 
-### Nodes are `Ready`, but pods stay `ContainerCreating`
+### Nodes are `Ready`, but pods stay `ContainerCreating` (historical)
 
-K3s was configured to use the host's external containerd. K3s selected the
-`cgroupfs` kubelet driver, while containerd was configured with
-`SystemdCgroup = true`. The mismatch made containerd reject pod sandbox cgroup
-
-paths, producing `FailedCreatePodSandBox` events for Traefik and Calico pods.
-
-
-
-The recommended long-term configuration on Ubuntu 24.04 (cgroup v2) is to
-align both drivers on `systemd`. The K3s runtime role now sets
-`SystemdCgroup = true` in containerd, and both the server and agent K3s configs
-
-pass `kubelet-arg: "cgroup-driver=systemd"` to the kubelet. Verify the
-alignment with:
+The first version of this lab used an external apt containerd whose
+`SystemdCgroup` setting did not match the kubelet cgroup driver, producing
+`FailedCreatePodSandBox` events. The lab now uses the containerd embedded in
+k3s, which k3s configures with a cgroup driver matching the kubelet, so no
+`cgroup-driver` kubelet argument is set any more. Check with:
 
 ```sh
-grep SystemdCgroup /etc/containerd/config.toml
-grep cgroupDriver /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/00-k3s-defaults.conf
+sudo grep -i SystemdCgroup /var/lib/rancher/k3s/agent/etc/containerd/config.toml
 ```
 
-Both must use `systemd` for this configuration.
-
-
-
-> **Note:** Changing cgroup drivers on nodes already in a cluster is sensitive.
-> Kubernetes recommends recreating worker nodes after the change. Since this
-> cluster is brand new, it is practical to do now, but ideally the worker nodes
-> should be recreated after applying the new configuration.
-
-
-
-### Agent access to `kubectl`
-
-Agents do not run the Kubernetes API server, so they do not receive the
-server's administrator kubeconfig. The `k3s_agent` role instead writes a
-dedicated `~/.kube/config` for `ubuntu` on each worker.
-
-
-
-Its service account has cluster-wide read-only access and can read node and
-namespace metadata. It cannot create resources, execute into pods, read
-secrets, or administer the cluster. Treat the file as a credential and keep its
-permissions at `0600`. To revoke the worker credential:
-
-
+### Calico health
 
 ```sh
-sudo k3s kubectl -n kube-system delete secret worker-kubectl-token
+kubectl get tigerastatus
+kubectl -n calico-system get pods -o wide
 ```
 
+### Cluster access from the laptop
 
+Nodes do not carry kubeconfigs any more (the old read-only worker
+kubeconfig was removed). The admin kubeconfig is exported to the control host
+by `playbooks/kubeconfig.yaml` (also run by `site.yaml`):
 
-Run the Ansible K3s playbook afterward to create and distribute a replacement.
+```sh
+cd infra/ansible && ansible-playbook -i inventory/lab playbooks/kubeconfig.yaml
+kubectl config current-context   # homelab
+```
+
+The previous `~/.kube/config` is kept as a timestamped backup next to it.
+Re-run after a rebuild, since the server IP comes from DHCP.
+
+If an older cluster still has the worker objects:
+
+```sh
+kubectl -n kube-system delete secret/worker-kubectl-token serviceaccount/worker-kubectl
+kubectl delete clusterrolebinding worker-kubectl-view worker-kubectl-nodes-view
+kubectl delete clusterrole worker-kubectl-nodes-view
+```

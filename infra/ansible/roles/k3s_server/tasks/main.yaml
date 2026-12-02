@@ -1,3 +1,4 @@
+---
 - name: Create K3s configuration directory
   ansible.builtin.file:
     path: /etc/rancher/k3s
@@ -6,51 +7,50 @@
     owner: root
     group: root
 
-- name: Check etcd service status to verify endpoint
-  ansible.builtin.systemd:
-    name: etcd
-    state: started
-  register: k3s_server_etcd_service_info
-  changed_when: false
-
-- name: Configure K3s to use external containerd and etcd
+- name: Configure K3s server (embedded etcd, embedded containerd, Calico CNI)
   ansible.builtin.copy:
     dest: /etc/rancher/k3s/config.yaml
     mode: '0600'
     owner: root
     group: root
     content: |
-      # Utilisation de etcd externe au lieu de SQLite intégré
-      datastore-endpoint: "http://{{ ansible_default_ipv4.address }}:2379"
-      # Désactivation du containerd embarqué pour utiliser le vôtre
-      container-runtime-endpoint: "unix:///run/containerd/containerd.sock"
-      # Configuration réseau standard (Optionnel)
+      # Datastore: embedded etcd (TLS, snapshots, same engine as production
+      # Kubernetes). cluster-init starts a single member that further servers
+      # can join later for HA, without the overhead of a separate etcd process.
+      cluster-init: true
+      etcd-snapshot-schedule-cron: "{{ k3s_etcd_snapshot_cron }}"
+      etcd-snapshot-retention: {{ k3s_etcd_snapshot_retention }}
+      etcd-expose-metrics: true
+      # Encrypt Secrets at rest in etcd.
+      secrets-encryption: true
+
+      # Networking: Calico (installed below) replaces flannel and also enforces
+      # NetworkPolicy, so the k3s network-policy controller is disabled.
       flannel-backend: "none"
       disable-network-policy: true
       cluster-cidr: "{{ pods_cidr }}"
+      service-cidr: "{{ service_cidr }}"
+      node-ip: "{{ ansible_default_ipv4.address }}"
+      tls-san:
+        - "{{ ansible_default_ipv4.address }}"
+        - "{{ inventory_hostname }}"
+
       # The ingress data plane (Traefik) is owned by Argo CD, not by the k3s
       # traefik addon: see platform/gitops/apps/traefik.yaml. Disabling the
       # addon here guarantees a single Helm release owns the ingress resources.
-      # This also removes the k3s traefik-crd release. The Traefik Application
-      # reinstalls the traefik.io / hub.traefik.io CRDs from the upstream
-      # chart's crds/ directory, and the gateway-api Application owns the
-      # Gateway API CRDs (which the k3s release marked resource-policy: keep).
+      # The Traefik Application reinstalls the traefik.io / hub.traefik.io
+      # CRDs, and the gateway-api Application owns the Gateway API CRDs.
       #
-      # WARNING: once this setting is applied, a k3s-server restart removes
-      # Traefik and ingress stays DOWN until Argo CD syncs the traefik
-      # Application. Do not run this playbook with the addon disabled until
-      # that Application can actually be reconciled.
+      # WARNING: ingress stays DOWN until Argo CD syncs the traefik Application.
       disable:
         - traefik
-      # Permet de lister l'IP publique/privée du nœud dans le cluster
-      node-ip: "{{ ansible_default_ipv4.address }}"
+
       write-kubeconfig-mode: "0640"
       write-kubeconfig-group: "ubuntu"
-      # Aligner le driver cgroup du kubelet avec containerd (systemd)
-      kubelet-arg: "cgroup-driver=systemd"
+      kubelet-arg: {{ k3s_kubelet_args | to_json }}
   notify: Restart k3s-server
 
-- name: Create Systemd service file for K3s Server
+- name: Create systemd service file for K3s server
   ansible.builtin.copy:
     dest: /etc/systemd/system/k3s-server.service
     mode: '0644'
@@ -60,7 +60,7 @@
       [Unit]
       Description=Lightweight Kubernetes Control Plane
       Documentation=https://k3s.io
-      After=network-online.target containerd.service etcd.service
+      After=network-online.target
       Wants=network-online.target
 
       [Service]
@@ -68,7 +68,9 @@
       EnvironmentFile=-/etc/default/%N
       EnvironmentFile=-/etc/sysconfig/%N
       EnvironmentFile=-/etc/systemd/system/k3s-server.service.env
-      # Lancement en mode server avec la configuration automatique de /etc/rancher/k3s/config.yaml
+      ExecStartPre=-/sbin/modprobe br_netfilter
+      ExecStartPre=-/sbin/modprobe overlay
+      # Server mode, configured from /etc/rancher/k3s/config.yaml
       ExecStart=/usr/local/bin/k3s server
       KillMode=process
       Delegate=yes
@@ -84,114 +86,120 @@
       WantedBy=multi-user.target
   notify: Restart k3s-server
 
-- name: Ensure K3s Server service is enabled and started
-  ansible.builtin.service:
+- name: Ensure K3s server service is enabled and started
+  ansible.builtin.systemd:
     name: k3s-server
     state: started
     enabled: true
+    daemon_reload: true
 
 - name: Wait for K3s API port 6443 to become available
   ansible.builtin.wait_for:
     port: 6443
     delay: 3
-    timeout: 30
-
-- name: Write read-only worker kubectl RBAC resources
-  ansible.builtin.copy:
-    dest: /etc/rancher/k3s/worker-kubectl-rbac.yaml
-    mode: '0600'
-    content: |
-      apiVersion: v1
-      kind: ServiceAccount
-      metadata:
-        name: worker-kubectl
-        namespace: kube-system
-      ---
-      apiVersion: rbac.authorization.k8s.io/v1
-      kind: ClusterRole
-      metadata:
-        name: worker-kubectl-nodes-view
-      rules:
-        - apiGroups: [""]
-          resources: ["nodes", "namespaces"]
-          verbs: ["get", "list", "watch"]
-      ---
-      apiVersion: rbac.authorization.k8s.io/v1
-      kind: ClusterRoleBinding
-      metadata:
-        name: worker-kubectl-view
-      roleRef:
-        apiGroup: rbac.authorization.k8s.io
-        kind: ClusterRole
-        name: view
-      subjects:
-        - kind: ServiceAccount
-          name: worker-kubectl
-          namespace: kube-system
-      ---
-      apiVersion: rbac.authorization.k8s.io/v1
-      kind: ClusterRoleBinding
-      metadata:
-        name: worker-kubectl-nodes-view
-      roleRef:
-        apiGroup: rbac.authorization.k8s.io
-        kind: ClusterRole
-        name: worker-kubectl-nodes-view
-      subjects:
-        - kind: ServiceAccount
-          name: worker-kubectl
-          namespace: kube-system
-      ---
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: worker-kubectl-token
-        namespace: kube-system
-        annotations:
-          kubernetes.io/service-account.name: worker-kubectl
-      type: kubernetes.io/service-account-token
-
-- name: Apply read-only worker kubectl RBAC resources
-  ansible.builtin.command:
-    cmd: /usr/local/bin/kubectl apply -f /etc/rancher/k3s/worker-kubectl-rbac.yaml
-  environment:
-    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
-  register: k3s_server_worker_kubectl_rbac_apply
-  changed_when: >-
-    k3s_server_worker_kubectl_rbac_apply.stdout_lines |
-    select('search', '(created|configured)$') | list | length > 0
+    timeout: 120
 
 - name: Install Tigera Operator for Calico
   ansible.builtin.command:
-    cmd: /usr/local/bin/kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/tigera-operator.yaml
+    cmd: >-
+      /usr/local/bin/kubectl apply --server-side --force-conflicts
+      -f https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/tigera-operator.yaml
   register: k3s_server_calico_operator_apply
   environment:
     KUBECONFIG: /etc/rancher/k3s/k3s.yaml
   changed_when: >-
     k3s_server_calico_operator_apply.stdout_lines |
-    select('search', '(created|configured)$') | list | length > 0
+    select('search', '(created|configured|serverside-applied)$') | list | length > 0
+  # The operator CRDs exceed the client-side last-applied annotation limit.
 
 - name: Write Calico installation custom resource
   ansible.builtin.copy:
     dest: /etc/rancher/k3s/calico-installation.yaml
     mode: '0644'
     content: |
+      # Lean but production-like Calico:
+      # - Installation + APIServer CRs. The APIServer serves projectcalico.org/v3
+      #   (tiers, GlobalNetworkPolicy via kubectl) and is required for the
+      #   'tiers' tigerastatus to become Available. The optional Goldmane and
+      #   Whisker (flow observability) CRs are omitted to save memory.
+      # - MTU is auto-detected by the operator (no hard-coded value).
+      # - controlPlaneReplicas: 1 because there is a single server node.
       apiVersion: operator.tigera.io/v1
       kind: Installation
       metadata:
         name: default
       spec:
         kubernetesProvider: ""
+        controlPlaneReplicas: 1
         cni:
           type: Calico
         calicoNetwork:
-          mtu: 1450
+          bgp: {{ calico_bgp }}
+          linuxDataplane: Iptables
+          nodeAddressAutodetectionV4:
+            kubernetes: NodeInternalIP
           ipPools:
-            - cidr: "{{ pods_cidr }}"
-              encapsulation: VXLAN
+            - name: default-ipv4-ippool
+              cidr: "{{ pods_cidr }}"
+              encapsulation: {{ calico_encapsulation }}
+              natOutgoing: Enabled
+              nodeSelector: all()
+              blockSize: 26
         flexVolumePath: /var/lib/kubelet/volumeplugins
+        calicoNodeDaemonSet:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: calico-node
+                    resources:
+                      requests:
+                        cpu: 100m
+                        memory: 128Mi
+        calicoKubeControllersDeployment:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: calico-kube-controllers
+                    resources:
+                      requests:
+                        cpu: 20m
+                        memory: 32Mi
+                      limits:
+                        memory: 128Mi
+        typhaDeployment:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: calico-typha
+                    resources:
+                      requests:
+                        cpu: 50m
+                        memory: 64Mi
+                      limits:
+                        memory: 256Mi
+      ---
+      apiVersion: operator.tigera.io/v1
+      kind: APIServer
+      metadata:
+        name: default
+      spec:
+        apiServerDeployment:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: calico-apiserver
+                    resources:
+                      requests:
+                        cpu: 20m
+                        memory: 64Mi
+                      limits:
+                        memory: 256Mi
 
-- name: Trigger Calico installation via Custom Resources
+- name: Apply the Calico installation custom resource
   ansible.builtin.command:
     cmd: /usr/local/bin/kubectl apply -f /etc/rancher/k3s/calico-installation.yaml
   register: k3s_server_calico_installation_apply
@@ -200,3 +208,35 @@
   changed_when: >-
     k3s_server_calico_installation_apply.stdout_lines |
     select('search', '(created|configured)$') | list | length > 0
+  retries: 12
+  delay: 5
+  until: k3s_server_calico_installation_apply.rc == 0
+  # Retries cover the window where the operator CRDs are not yet established.
+
+- name: Wait for Calico to report Available
+  ansible.builtin.command:
+    cmd: /usr/local/bin/kubectl wait --for=condition=Available tigerastatus/calico --timeout=30s
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: k3s_server_calico_ready
+  changed_when: false
+  retries: 20
+  delay: 10
+  until: k3s_server_calico_ready.rc == 0
+
+- name: Wait for the server node to become Ready
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/kubectl
+      - get
+      - node
+      - "{{ inventory_hostname }}"
+      - -o
+      - "jsonpath={.status.conditions[?(@.type==\"Ready\")].status}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: k3s_server_node_ready
+  changed_when: false
+  until: k3s_server_node_ready.stdout == 'True'
+  retries: 24
+  delay: 5

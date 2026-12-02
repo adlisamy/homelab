@@ -6,8 +6,11 @@
 - Goal: practice a realistic platform layout without overcommitting the workstation
 
 ## Proposed topology
-- 1 control-plane node
-- 2 worker nodes
+- 1 control-plane node (k3s server, embedded etcd with scheduled snapshots, secrets encryption)
+- 2 worker nodes (k3s agents)
+- Runtime: containerd embedded in k3s
+- CNI: Calico (Tigera operator, VXLANCrossSubnet, BGP off), enforces NetworkPolicy
+- Sizing: 3 GiB + 2.5 GiB + 2.5 GiB, 2 vCPU each, kubelet reservations and eviction thresholds
 - Dedicated lab network for cluster traffic
 - Ingress and TLS handled inside the cluster
 

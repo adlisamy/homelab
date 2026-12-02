@@ -1,0 +1,3 @@
+---
+- name: Configure shared K3s runtime prerequisites
+  ansible.builtin.import_tasks: runtime.yaml

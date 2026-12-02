@@ -8,16 +8,53 @@ common_packages:
   - jq
   - net-tools
 
-k3s_preqs_packages:
-  - containerd
-
-etcd_version: "v3.6.13"
-k3s_version: "v1.36.2+k3s1"
-calico_version: "v3.32.1"
-pods_cidr: "10.25.0.0/16"
-service_cidr: ""
-
 timezone: "Europe/Luxembourg"
 
+# --- k3s -------------------------------------------------------------------
+# k3s ships its own containerd and embedded etcd: no apt containerd and no
+# external etcd process (saves ~0.5-1 GiB RAM and constant extra fsyncs).
+k3s_version: "v1.36.2+k3s1"
+pods_cidr: "10.25.0.0/16"
+service_cidr: "10.43.0.0/16"
+
+# Embedded etcd snapshots (production-like backups, written to
+# /var/lib/rancher/k3s/server/db/snapshots on the server).
+k3s_etcd_snapshot_cron: "0 */12 * * *"
+k3s_etcd_snapshot_retention: 6
+
+# Kubelet protection for small VMs: reserve memory for the OS and k3s itself,
+# evict pods before the guest OOMs, and keep the image cache from filling the
+# 20 GB disk. Applied to every node (server and agents).
+k3s_kubelet_args:
+  - "kube-reserved=cpu=200m,memory=256Mi,ephemeral-storage=1Gi"
+  - "system-reserved=cpu=100m,memory=256Mi,ephemeral-storage=1Gi"
+  - "eviction-hard=memory.available<200Mi,nodefs.available<10%,imagefs.available<10%"
+  - "eviction-soft=memory.available<350Mi,nodefs.available<15%"
+  - "eviction-soft-grace-period=memory.available=1m,nodefs.available=2m"
+  - "image-gc-high-threshold=75"
+  - "image-gc-low-threshold=60"
+  - "container-log-max-size=10Mi"
+  - "container-log-max-files=3"
+
+# --- Calico ----------------------------------------------------------------
+calico_version: "v3.32.1"
+# VXLANCrossSubnet: plain routed traffic between nodes on the same L2 lab
+# network (no encapsulation overhead), VXLAN only if a node is ever on another
+# subnet. BGP is disabled, so no BIRD daemon runs on each node.
+calico_encapsulation: "VXLANCrossSubnet"
+calico_bgp: "Disabled"
+
+# --- Argo CD ---------------------------------------------------------------
 argocd_namespace: "argocd"
 argocd_version: "v3.5.3"
+# Components not used by this lab (no SSO, no notification channels).
+# ApplicationSet is kept because it is a common production pattern.
+argocd_scaled_down_deployments:
+  - argocd-dex-server
+  - argocd-notifications-controller
+argocd_resources:
+  - { kind: statefulset, name: argocd-application-controller, requests: "cpu=100m,memory=256Mi", limits: "memory=768Mi" }
+  - { kind: deployment, name: argocd-repo-server, requests: "cpu=50m,memory=128Mi", limits: "memory=512Mi" }
+  - { kind: deployment, name: argocd-server, requests: "cpu=50m,memory=64Mi", limits: "memory=256Mi" }
+  - { kind: deployment, name: argocd-redis, requests: "cpu=20m,memory=32Mi", limits: "memory=128Mi" }
+  - { kind: deployment, name: argocd-applicationset-controller, requests: "cpu=20m,memory=32Mi", limits: "memory=128Mi" }

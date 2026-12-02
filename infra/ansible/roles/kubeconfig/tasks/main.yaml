@@ -1,0 +1,64 @@
+---
+# Export the k3s admin kubeconfig to the Ansible control host (the laptop),
+# pointing at the server IP instead of 127.0.0.1, and install a matching
+# kubectl in ~/.local/bin if none is present. Runs on the first k3s server.
+
+- name: Read the k3s admin kubeconfig
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/k3s.yaml
+  become: true
+  register: kubeconfig_raw
+  no_log: true
+
+- name: Ensure ~/.kube exists on the control host
+  ansible.builtin.file:
+    path: "{{ kubeconfig_local_path | dirname }}"
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+
+- name: Write the cluster kubeconfig on the control host (previous file is backed up)
+  ansible.builtin.copy:
+    dest: "{{ kubeconfig_local_path }}"
+    mode: '0600'
+    backup: true
+    # Plain string replace + a backslash-free regex: ansible-core 2.19+
+    # no longer unescapes backslashes in Jinja literals, so '\.' style
+    # patterns silently stop matching.
+    content: >-
+      {{ kubeconfig_raw.content | b64decode
+         | replace('https://127.0.0.1:6443', 'https://' ~ ansible_host ~ ':6443')
+         | regex_replace('(?m): default$', ': ' ~ kubeconfig_context) }}
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+# Always install the matching kubectl into ~/.local/bin: an older kubectl
+# elsewhere on PATH (e.g. /usr/local/bin) is outside the supported +/-1 minor
+# version skew. Ubuntu puts ~/.local/bin first on PATH at login.
+- name: Install kubectl matching the cluster version into ~/.local/bin
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ kubeconfig_kubectl_version }}/bin/linux/amd64/kubectl"
+    checksum: "sha256:https://dl.k8s.io/release/{{ kubeconfig_kubectl_version }}/bin/linux/amd64/kubectl.sha256"
+    dest: "{{ kubeconfig_kubectl_path }}"
+    mode: '0755'
+  delegate_to: localhost
+  become: false
+
+- name: Verify access from the control host
+  ansible.builtin.command:
+    argv:
+      - "{{ kubeconfig_kubectl_path }}"
+      - --kubeconfig
+      - "{{ kubeconfig_local_path }}"
+      - get
+      - nodes
+  register: kubeconfig_verify
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Show cluster nodes
+  ansible.builtin.debug:
+    var: kubeconfig_verify.stdout_lines

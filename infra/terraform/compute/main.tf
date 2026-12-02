@@ -11,7 +11,7 @@ resource "libvirt_domain" "node" {
   count = var.vm_count
 
   name        = "${var.name}-${format("%02d", count.index + 1)}"
-  memory      = var.memory_mb
+  memory      = var.memory_mb[count.index]
   memory_unit = "MiB"
   vcpu        = var.vcpu
   type        = "kvm"
@@ -23,9 +23,19 @@ resource "libvirt_domain" "node" {
   }
 
   os = {
-    type         = "hvm"
-    type_machine = "q35"
-    firmware     = "efi"
+    type            = "hvm"
+    type_machine    = "q35"
+    firmware        = "efi"
+    loader          = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+    loader_type     = "pflash"
+    loader_format   = "raw"
+    loader_readonly = "yes"
+    nv_ram = {
+      nv_ram          = "/var/lib/libvirt/qemu/nvram/${var.name}-${format("%02d", count.index + 1)}_VARS.fd"
+      template        = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+      template_format = "raw"
+      format          = "raw"
+    }
 
     firmware_info = {
       features = [
@@ -48,9 +58,16 @@ resource "libvirt_domain" "node" {
     disks = [
       {
         # Driver explicite obligatoire pour qcow2 !
+        # cache=none + io=native: bypass the host page cache (the guest already
+        # caches), avoiding double-buffering on the NVMe and host memory bloat.
+        # discard/detect_zeroes=unmap: fstrim inside the guest shrinks the qcow2.
         driver = {
-          name = "qemu"
-          type = "qcow2"
+          name         = "qemu"
+          type         = "qcow2"
+          cache        = "none"
+          io           = "native"
+          discard      = "unmap"
+          detect_zeros = "unmap"
         }
         source = {
           volume = {
@@ -93,6 +110,17 @@ resource "libvirt_domain" "node" {
         }
       }
     ]
+
+    # Virtio balloon with free page reporting: pages the guest frees are
+    # returned to the host instead of staying pinned to the VM, so idle
+    # nodes stop holding RAM the laptop needs. Stats feed virsh dommemstat.
+    mem_balloon = {
+      model               = "virtio"
+      free_page_reporting = "on"
+      stats = {
+        period = 10
+      }
+    }
 
     # Console série (indispensable pour debug)
     serials = [

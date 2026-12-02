@@ -1,0 +1,62 @@
+---
+# Guest-level tuning so three VMs on one laptop stay light on RAM and disk I/O.
+
+- name: Stop and mask background services that compete for RAM and disk I/O
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: "{{ node_tuning_masked_units }}"
+  register: node_tuning_mask
+  failed_when:
+    - node_tuning_mask.failed
+    - "'Could not find the requested service' not in (node_tuning_mask.msg | default(''))"
+
+- name: Create journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: '0755'
+
+- name: Cap journald disk usage and write frequency
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/90-homelab.conf
+    mode: '0644'
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ node_tuning_journal_max_use }}
+      RuntimeMaxUse=64M
+      MaxRetentionSec=7day
+      SyncIntervalSec=5m
+      RateLimitIntervalSec=30s
+      RateLimitBurst=2000
+  notify: Restart journald
+
+- name: Apply memory, writeback and inotify kernel tuning
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/91-homelab-tuning.conf
+    sysctl_set: true
+    state: present
+    reload: true
+  loop: "{{ node_tuning_sysctls }}"
+
+- name: Disable swap at runtime (kubelet expects no swap)
+  ansible.builtin.command: swapoff -a
+  when: ansible_swaptotal_mb | int > 0
+  changed_when: true
+
+- name: Remove swap entries from fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Enable weekly fstrim so freed blocks shrink the qcow2 on the host
+  ansible.builtin.systemd:
+    name: fstrim.timer
+    state: started
+    enabled: true
