@@ -141,3 +141,16 @@ can be reached locally with:
 ```sh
 kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090
 ```
+
+## Accessing Argo CD
+
+Argo CD is served at `https://argocd.gateway.lab`. Traefik terminates TLS with
+a certificate issued by the `selfsigned` ClusterIssuer; the browser will warn
+until that certificate is trusted. HTTP requests are redirected to HTTPS.
+Argo CD uses HTTP only for the in-cluster hop from Traefik to its Service.
+After the GitOps sync applies `argocd-cmd-params-cm`, restart `argocd-server`
+once so it reads the updated setting:
+
+```sh
+kubectl -n argocd rollout restart deployment/argocd-server
+```

@@ -10,7 +10,7 @@ spec:
   parentRefs:
     - name: traefik-gateway
       namespace: default
-      sectionName: web
+      sectionName: websecure
   hostnames:
     - argocd.gateway.lab
   rules:
