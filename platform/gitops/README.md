@@ -18,6 +18,9 @@ platform/gitops/
     gateway-api.yaml     # Gateway API CRDs (cluster-scoped)
     cert-manager.yaml    # operator, from the upstream Helm chart
     monitoring.yaml      # Prometheus + Grafana, from kube-prometheus-stack
+    loki.yaml            # log store
+    tempo.yaml           # trace store
+    alloy.yaml           # pod log and OTLP trace collector
     traefik.yaml         # ingress + Gateway API controller (Helm chart)
     security.yaml        # -> platform/security  (ClusterIssuers / TLS)
     gateways.yaml        # -> apps/gateways      (Gateway / HTTPRoute)
@@ -141,6 +144,18 @@ can be reached locally with:
 ```sh
 kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090
 ```
+
+Loki and Tempo are provisioned as Grafana data sources. Alloy collects pod
+logs across namespaces and forwards application traces received over OTLP to
+Tempo. Applications can send OTLP/gRPC to
+`alloy.monitoring.svc.cluster.local:4317` or OTLP/HTTP to
+`http://alloy.monitoring.svc.cluster.local:4318`. No trace data appears until
+applications are instrumented to export OTLP.
+
+Loki and Tempo each use a single replica, a 5 GiB `local-path` volume, and
+three-day retention. This is a small-cluster setup, not an HA design; the
+local-path data is tied to the node that hosts each volume. The OTLP receiver
+is cluster-internal and is not exposed through the Gateway.
 
 ## Accessing Argo CD
 
