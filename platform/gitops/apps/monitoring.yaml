@@ -88,14 +88,14 @@ spec:
             retention: 3d
             retentionSize: 4GB
             walCompression: true
-            # Request = observed usage (656Mi on 2026-12-03), so the scheduler
-            # stops packing other pods next to it (see the 2026-12-03
-            # postmortem). Lower it again once high-cardinality metrics
-            # are dropped.
+            # Request stays below the observed 656Mi on purpose: the local-path
+            # volume pins Prometheus to one agent, and 512Mi did not fit there
+            # next to the Argo CD controller (2026-12-03). Usage is brought
+            # down to the request by dropping high-cardinality metrics instead.
             resources:
               requests:
                 cpu: 150m
-                memory: 512Mi
+                memory: 400Mi
               limits:
                 memory: 1Gi
             storageSpec:
