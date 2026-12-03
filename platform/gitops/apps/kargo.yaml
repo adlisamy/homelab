@@ -1,0 +1,56 @@
+---
+# Kargo: promotion orchestration on top of Argo CD, installed from its
+# upstream OCI Helm chart.
+#
+# Multi-source Application: the chart comes from ghcr.io, its values from this
+# repository (the `values` ref), so tuning Kargo is a Git change. See
+# platform/gitops/kargo/values.yaml.
+#
+# Prerequisite (once, before the first sync): the admin credentials Secret,
+# created out of band so nothing sensitive is committed. It is referenced by
+# api.secret.name in the values file:
+#
+#   pass=$(openssl rand -base64 48 | tr -d "=+/" | head -c 32); echo "$pass"
+#   kubectl create namespace kargo
+#   kubectl -n kargo create secret generic kargo-admin-credentials \
+#     --from-literal=ADMIN_ACCOUNT_PASSWORD_HASH="$(kargo hash-password --password "$pass")" \
+#     --from-literal=ADMIN_ACCOUNT_TOKEN_SIGNING_KEY="$(openssl rand -base64 48 | tr -d '=+/' | head -c 32)"
+#
+# sync-wave 1: the chart issues its API and webhook certificates through
+# cert-manager (wave 0), so cert-manager's CRDs must exist first.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kargo
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: ghcr.io/akuity/kargo-charts
+      chart: kargo
+      targetRevision: 1.12.7
+      helm:
+        releaseName: kargo
+        valueFiles:
+          - $values/platform/gitops/kargo/values.yaml
+    - repoURL: git@github.com:adlisamy/homelab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kargo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # Kargo ships large CRDs; same reasoning as cert-manager.yaml.
+      - ServerSideApply=true
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true

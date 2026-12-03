@@ -1,0 +1,89 @@
+---
+# Kargo Helm values (chart oci://ghcr.io/akuity/kargo-charts/kargo).
+# Consumed by platform/gitops/apps/kargo.yaml via the `$values` ref.
+# Full reference: helm show values oci://ghcr.io/akuity/kargo-charts/kargo --version <ver>
+
+api:
+  # Public hostname, used for generated URLs (and OIDC later). Routed by
+  # apps/gateways/kargo-httproute.yaml.
+  host: kargo.gateway.lab
+
+  # Traefik terminates TLS with the *.gateway.lab wildcard certificate and
+  # forwards plain HTTP (apps/gateways/kargo-httproute.yaml). terminatedUpstream
+  # keeps every generated URL on https://.
+  tls:
+    enabled: false
+    terminatedUpstream: true
+
+  # Admin credentials come from a Secret created out of band (like
+  # repo-homelab for Argo CD), so nothing sensitive is committed.
+  # Keys: ADMIN_ACCOUNT_PASSWORD_HASH, ADMIN_ACCOUNT_TOKEN_SIGNING_KEY.
+  secret:
+    name: kargo-admin-credentials
+
+  # Projects, Warehouses and Stages are declared in Git, so the API does not
+  # need to manage Secrets: smaller attack surface.
+  secretManagementEnabled: false
+
+  # Deep links from the Kargo UI to Argo CD.
+  argocd:
+    urls:
+      "": https://argocd.gateway.lab
+
+  # No Argo Rollouts in the cluster yet (needed only for verification).
+  rollouts:
+    integrationEnabled: false
+
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+controller:
+  argocd:
+    namespace: argocd
+    # All Applications here live in the argocd namespace.
+    watchArgocdNamespaceOnly: true
+  rollouts:
+    integrationEnabled: false
+  reconcilers:
+    maxConcurrentReconciles: 2
+    warehouses:
+      minReconciliationInterval: 10m
+  resources:
+    requests:
+      cpu: 20m
+      memory: 96Mi
+    limits:
+      memory: 384Mi
+
+managementController:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 192Mi
+
+webhooksServer:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 192Mi
+
+# Receives webhooks from GitHub/registries to refresh Warehouses instantly.
+# Off for now: Warehouses poll. Revisit if polling latency is annoying.
+externalWebhooksServer:
+  enabled: false
+
+garbageCollector:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
