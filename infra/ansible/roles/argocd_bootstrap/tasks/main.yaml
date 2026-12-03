@@ -83,6 +83,19 @@
   register: argocd_bootstrap_resources
   changed_when: "'resource requirements updated' in argocd_bootstrap_resources.stdout"
 
+- name: Prefer agent nodes for the Argo CD components that grow with the cluster
+  ansible.builtin.command:
+    cmd: >-
+      /usr/local/bin/kubectl -n {{ argocd_namespace }} patch {{ item }}
+      --type merge -p '{{ argocd_prefer_agent_patch | to_json }}'
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop: "{{ argocd_prefer_agent_workloads }}"
+  register: argocd_bootstrap_affinity
+  changed_when: "'(no change)' not in argocd_bootstrap_affinity.stdout"
+  # The install task above uses server-side apply and does not set affinity,
+  # so re-running it keeps this patch (different field manager).
+
 - name: Check whether the initial admin secret still exists
   ansible.builtin.command:
     cmd: >-

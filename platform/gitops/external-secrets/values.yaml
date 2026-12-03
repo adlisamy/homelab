@@ -6,6 +6,22 @@
 # The chart owns the CRDs (default), so chart upgrades upgrade them too.
 installCRDs: true
 
+# Only install the CRDs this lab uses (ExternalSecret, SecretStore,
+# ClusterSecretStore). Every CRD costs API server memory (its OpenAPI schema
+# is held and re-aggregated) and Argo CD cache memory; the ones below add
+# ~330 KB of schema for features not used here. Each create* flag needs its
+# process* flag off, or the controller waits for a CRD that never comes.
+# (The per-provider generator CRDs, e.g. Password, have no switch.)
+crds:
+  createClusterExternalSecret: false
+  createClusterGenerator: false
+  createClusterPushSecret: false
+  createPushSecret: false
+processClusterExternalSecret: false
+processClusterGenerator: false
+processClusterPushSecret: false
+processPushSecret: false
+
 # Small footprint: the host has 15 GiB for three VMs (see the 2026-12-02
 # memory-pressure postmortem). No CPU limits, to avoid throttling.
 resources:

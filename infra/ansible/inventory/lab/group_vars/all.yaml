@@ -53,8 +53,29 @@ argocd_scaled_down_deployments:
   - argocd-dex-server
   - argocd-notifications-controller
 argocd_resources:
-  - { kind: statefulset, name: argocd-application-controller, requests: "cpu=100m,memory=256Mi", limits: "memory=768Mi" }
+  # The controller caches every watched resource in the cluster; ~400 MiB was
+  # observed when it was OOM-killed on 2026-12-03, so the request reflects that.
+  - { kind: statefulset, name: argocd-application-controller, requests: "cpu=100m,memory=512Mi", limits: "memory=768Mi" }
   - { kind: deployment, name: argocd-repo-server, requests: "cpu=50m,memory=128Mi", limits: "memory=512Mi" }
   - { kind: deployment, name: argocd-server, requests: "cpu=50m,memory=64Mi", limits: "memory=256Mi" }
   - { kind: deployment, name: argocd-redis, requests: "cpu=20m,memory=32Mi", limits: "memory=128Mi" }
   - { kind: deployment, name: argocd-applicationset-controller, requests: "cpu=20m,memory=32Mi", limits: "memory=128Mi" }
+# The control-plane node (3 GiB) already runs the k3s server (~1 GiB with the
+# API server and etcd). The two components whose memory grows with the
+# cluster prefer the agents; "preferred" so they still schedule on node-01 if
+# the agents are full, instead of staying Pending.
+argocd_prefer_agent_workloads:
+  - statefulset/argocd-application-controller
+  - deployment/argocd-repo-server
+argocd_prefer_agent_patch:
+  spec:
+    template:
+      spec:
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: DoesNotExist

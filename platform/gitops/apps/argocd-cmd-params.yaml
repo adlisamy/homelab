@@ -7,3 +7,14 @@ metadata:
     app.kubernetes.io/part-of: platform
 data:
   server.insecure: "true"
+  # Concurrency sized for a 3 GiB control-plane node, not for a fleet. The
+  # defaults (20 status / 10 operation processors, 20 kubectl forks, no
+  # manifest-generation limit) let a resync after a restart spike memory
+  # until the node OOMs (see docs/postmortems/2026-12-03-control-plane-oom.md).
+  # Reference: docs/operator-manual/argocd-cmd-params-cm.yaml (v3.5.3).
+  # Pods read these at start: restart the controller and repo-server after
+  # changing them.
+  controller.status.processors: "5"
+  controller.operation.processors: "2"
+  controller.kubectl.parallelism.limit: "5"
+  reposerver.parallelism.limit: "2"
