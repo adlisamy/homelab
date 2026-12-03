@@ -25,14 +25,14 @@ spec:
         namespaces:
           from: All
     - name: websecure
-      hostname: argocd.gateway.lab
+      hostname: "*.gateway.lab"
       protocol: HTTPS
       port: 8443
       tls:
         mode: Terminate
         certificateRefs:
           - kind: Secret
-            name: argocd-gateway-tls
+            name: gateway-wildcard-tls
       allowedRoutes:
         namespaces:
           from: All

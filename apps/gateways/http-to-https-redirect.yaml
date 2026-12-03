@@ -1,8 +1,12 @@
+---
+# Redirects plain HTTP to HTTPS for every *.gateway.lab host. A route with a
+# more specific hostname on the web listener would take precedence, so keep
+# HTTPS-served apps on websecure only.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: argocd-http-redirect
-  namespace: argocd
+  name: http-to-https-redirect
+  namespace: default
   labels:
     app.kubernetes.io/part-of: platform
 spec:
@@ -11,7 +15,7 @@ spec:
       namespace: default
       sectionName: web
   hostnames:
-    - argocd.gateway.lab
+    - "*.gateway.lab"
   rules:
     - matches:
         - path:

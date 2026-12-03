@@ -1,14 +1,19 @@
+---
+# One wildcard certificate for every HTTPS host behind the Gateway
+# (argocd, grafana, kargo, ...). New services only need an HTTPRoute on the
+# websecure listener, not a new listener + certificate each.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: argocd-gateway
+  name: gateway-wildcard
   namespace: default
   labels:
     app.kubernetes.io/part-of: platform
 spec:
-  secretName: argocd-gateway-tls
+  secretName: gateway-wildcard-tls
+  commonName: "*.gateway.lab"
   dnsNames:
-    - argocd.gateway.lab
+    - "*.gateway.lab"
   issuerRef:
     group: cert-manager.io
     kind: ClusterIssuer

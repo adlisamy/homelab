@@ -22,6 +22,7 @@ platform/gitops/
     tempo.yaml           # trace store
     alloy.yaml           # pod log and OTLP trace collector
     traefik.yaml         # ingress + Gateway API controller (Helm chart)
+    kargo.yaml           # Kargo promotion engine (OCI chart, values in kargo/)
     security.yaml        # -> platform/security  (ClusterIssuers / TLS)
     gateways.yaml        # -> apps/gateways      (Gateway / HTTPRoute)
 
@@ -162,7 +163,8 @@ Gateway publicly without adding authentication.
 ## Accessing Argo CD
 
 Argo CD is served at `https://argocd.gateway.lab`. Traefik terminates TLS with
-a certificate issued by the `selfsigned` ClusterIssuer; the browser will warn
+the `*.gateway.lab` wildcard certificate (`gateway-wildcard`) issued by the
+`selfsigned` ClusterIssuer; the browser will warn
 until that certificate is trusted. HTTP requests are redirected to HTTPS.
 Argo CD uses HTTP only for the in-cluster hop from Traefik to its Service.
 After the GitOps sync applies `argocd-cmd-params-cm`, restart `argocd-server`
@@ -170,4 +172,19 @@ once so it reads the updated setting:
 
 ```sh
 kubectl -n argocd rollout restart deployment/argocd-server
+```
+
+## Accessing Kargo
+
+Kargo is served at `https://kargo.gateway.lab` (add the name to the same DNS /
+`/etc/hosts` entry as the other `*.gateway.lab` hosts). Traefik terminates TLS
+with the wildcard certificate and forwards plain HTTP to `kargo-api`, so the
+chart runs with `api.tls.enabled: false` and `api.tls.terminatedUpstream: true`.
+
+Log in as `admin` with the password whose hash is stored in the
+`kargo-admin-credentials` Secret (created out of band, see the header of
+`apps/kargo.yaml`). Without the Gateway, port-forward instead:
+
+```sh
+kubectl -n kargo port-forward svc/kargo-api 8080:80
 ```
