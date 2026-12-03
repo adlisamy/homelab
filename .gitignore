@@ -16,3 +16,7 @@
 
 # Argo CD-generated working files, if ever used locally.
 *.rendered.yaml
+
+# Vault init output (unseal keys + root token). Keep it in a password
+# manager, never in the repository.
+vault-init*.json

@@ -23,6 +23,7 @@ platform/gitops/
     alloy.yaml           # pod log and OTLP trace collector
     traefik.yaml         # ingress + Gateway API controller (Helm chart)
     kargo.yaml           # Kargo promotion engine (OCI chart, values in kargo/)
+    vault.yaml           # HashiCorp Vault, Raft storage (values in vault/)
     security.yaml        # -> platform/security  (ClusterIssuers / TLS)
     gateways.yaml        # -> apps/gateways      (Gateway / HTTPRoute)
 
@@ -188,3 +189,12 @@ Log in as `admin` with the password whose hash is stored in the
 ```sh
 kubectl -n kargo port-forward svc/kargo-api 8080:80
 ```
+
+## Accessing Vault
+
+Vault is served at `https://vault.gateway.lab` (Traefik terminates TLS with the
+wildcard certificate; Vault itself listens on plain HTTP inside the cluster).
+Initialising, unsealing and the first configuration are manual by design:
+the unseal keys and root token never live in the cluster or in Git. Follow
+`docs/runbooks/vault.md`. After every `vault-0` restart Vault comes back
+**sealed** and the `vault` Application shows Progressing until it is unsealed.

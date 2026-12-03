@@ -1,0 +1,51 @@
+---
+# HashiCorp Vault: the platform's secrets store, installed from the upstream
+# Helm chart. Applications never read Vault directly; External Secrets
+# Operator (next step) syncs Vault paths into Kubernetes Secrets.
+#
+# Multi-source Application: chart from helm.releases.hashicorp.com, values
+# from this repository (platform/gitops/vault/values.yaml).
+#
+# Not fully GitOps by design: initialising and unsealing Vault is a one-time,
+# human step (the unseal keys must never live in the cluster or in Git).
+# See docs/runbooks/vault.md. Until unsealed, the Application reports
+# Progressing.
+#
+# sync-wave 1: alongside the other operators; the ServiceMonitor needs the
+# Prometheus Operator CRDs from the monitoring Application.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://helm.releases.hashicorp.com
+      chart: vault
+      # Chart 0.35.0 ships Vault 2.2.2.
+      targetRevision: 0.35.0
+      helm:
+        releaseName: vault
+        valueFiles:
+          - $values/platform/gitops/vault/values.yaml
+    - repoURL: git@github.com:adlisamy/homelab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vault
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+      - ApplyOutOfSyncOnly=true

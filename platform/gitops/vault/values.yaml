@@ -1,0 +1,90 @@
+---
+# HashiCorp Vault Helm values (chart hashicorp/vault).
+# Consumed by platform/gitops/apps/vault.yaml via the `$values` ref.
+# Full reference: helm show values hashicorp/vault --version <ver>
+
+global:
+  enabled: true
+
+# Agent injector off: apps get secrets through External Secrets Operator
+# (Kubernetes Secrets), not sidecars. One fewer Deployment and webhook.
+injector:
+  enabled: false
+
+server:
+  # The chart default is OnDelete. Keep it: a Vault restart means a re-seal,
+  # so version bumps should be a deliberate `kubectl delete pod vault-0`
+  # followed by an unseal, not something Argo CD triggers on its own.
+  updateStrategyType: OnDelete
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+  # Sealed pods are not Ready; keep them in the Service so the UI/CLI can
+  # reach them to unseal.
+  readinessProbe:
+    enabled: true
+    path: "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204"
+
+  dataStorage:
+    enabled: true
+    size: 2Gi
+    storageClass: local-path
+
+  # Integrated storage (Raft) with a single voter. Same storage engine as a
+  # production 3-node cluster, so scaling later is `replicas: 3` plus
+  # retry_join, not a data migration.
+  standalone:
+    enabled: false
+  ha:
+    enabled: true
+    replicas: 1
+    # With one replica the chart computes maxUnavailable: 0, which would
+    # block every node drain (and therefore rebuild-cluster.sh / upgrades).
+    disruptionBudget:
+      enabled: false
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+        disable_mlock = true
+
+        listener "tcp" {
+          # Traefik terminates TLS at the Gateway (vault.gateway.lab);
+          # the in-cluster hop is plain HTTP, same as Argo CD and Kargo.
+          tls_disable     = 1
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          telemetry {
+            unauthenticated_metrics_access = "true"
+          }
+        }
+
+        storage "raft" {
+          path = "/vault/data"
+        }
+
+        telemetry {
+          prometheus_retention_time = "30s"
+          disable_hostname          = true
+        }
+
+        service_registration "kubernetes" {}
+
+# Scraped by kube-prometheus-stack, whose default selector only picks up
+# ServiceMonitors labelled with its Helm release name.
+serverTelemetry:
+  serviceMonitor:
+    enabled: true
+    selectors:
+      release: kube-prometheus-stack
+
+# The chart's UI Service is not needed: the HTTPRoute targets the main
+# `vault` Service on 8200.
+ui:
+  enabled: false
