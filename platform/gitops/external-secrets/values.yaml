@@ -1,0 +1,42 @@
+# Values for the external-secrets chart 2.15.0 (ESO v2.15.0).
+# Defaults: https://github.com/external-secrets/external-secrets/blob/v2.15.0/deploy/charts/external-secrets/values.yaml
+#
+# Only what differs from the defaults is listed here.
+
+# The chart owns the CRDs (default), so chart upgrades upgrade them too.
+installCRDs: true
+
+# Small footprint: the host has 15 GiB for three VMs (see the 2026-12-02
+# memory-pressure postmortem). No CPU limits, to avoid throttling.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+webhook:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+certController:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# Metrics for the controller, webhook and cert-controller, picked up by the
+# kube-prometheus-stack Prometheus (its selector matches this label).
+# alwaysRender: the ServiceMonitor CRD is installed by kube-prometheus-stack,
+# so there is no need to make rendering depend on cluster capabilities.
+serviceMonitor:
+  enabled: true
+  renderMode: alwaysRender
+  additionalLabels:
+    release: kube-prometheus-stack

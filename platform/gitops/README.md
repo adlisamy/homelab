@@ -24,8 +24,10 @@ platform/gitops/
     traefik.yaml         # ingress + Gateway API controller (Helm chart)
     kargo.yaml           # Kargo promotion engine (OCI chart, values in kargo/)
     vault.yaml           # HashiCorp Vault, Raft storage (values in vault/)
+    external-secrets.yaml # External Secrets Operator (values in external-secrets/)
     security.yaml        # -> platform/security  (ClusterIssuers / TLS)
     gateways.yaml        # -> apps/gateways      (Gateway / HTTPRoute)
+    secrets.yaml         # -> platform/secrets   (ClusterSecretStore / ExternalSecrets)
 
 platform/ingress/        # Traefik routing config (TLSOption, Middleware)
 platform/security/       # cert-manager configuration (ClusterIssuer)
@@ -70,6 +72,11 @@ consumers (`1`), then Gateway API routes (`2`).
        --from-file=sshPrivateKey=$HOME/.ssh/argocd_homelab_deploy
      kubectl -n argocd label secret repo-homelab argocd.argoproj.io/secret-type=repository
      ```
+
+   This hand-made Secret is only needed on a fresh cluster. Once Vault and
+   ESO are running, the `repo-homelab` ExternalSecret adopts it and the key
+   comes from Vault (`kv/platform/argocd/repo-homelab`, see
+   `docs/runbooks/external-secrets.md`).
 
    The private key is never committed (it lives outside the repository), and
    `ssh_known_hosts` is unnecessary because Argo CD's repo-server already
@@ -183,8 +190,8 @@ with the wildcard certificate and forwards plain HTTP to `kargo-api`, so the
 chart runs with `api.tls.enabled: false` and `api.tls.terminatedUpstream: true`.
 
 Log in as `admin` with the password whose hash is stored in the
-`kargo-admin-credentials` Secret (created out of band, see the header of
-`apps/kargo.yaml`). Without the Gateway, port-forward instead:
+`kargo-admin-credentials` Secret, synced by ESO from Vault
+(`kv/platform/kargo/admin`, see `docs/runbooks/external-secrets.md`). Without the Gateway, port-forward instead:
 
 ```sh
 kubectl -n kargo port-forward svc/kargo-api 8080:80
@@ -198,3 +205,13 @@ Initialising, unsealing and the first configuration are manual by design:
 the unseal keys and root token never live in the cluster or in Git. Follow
 `docs/runbooks/vault.md`. After every `vault-0` restart Vault comes back
 **sealed** and the `vault` Application shows Progressing until it is unsealed.
+
+## Secrets
+
+Secrets live in Vault (KV v2 at `kv/`) and reach the cluster through
+External Secrets Operator: the `vault-platform` ClusterSecretStore logs in
+with Vault's Kubernetes auth (role `external-secrets`, read-only on
+`kv/data/platform/*`), and the ExternalSecrets in `platform/secrets/`
+write the Kubernetes Secrets. Nothing sensitive is in Git; the policy is in
+`vault/policies/`. Setup, rotation and troubleshooting:
+`docs/runbooks/external-secrets.md`.

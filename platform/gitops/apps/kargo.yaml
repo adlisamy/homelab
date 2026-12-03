@@ -6,9 +6,10 @@
 # repository (the `values` ref), so tuning Kargo is a Git change. See
 # platform/gitops/kargo/values.yaml.
 #
-# Prerequisite (once, before the first sync): the admin credentials Secret,
-# created out of band so nothing sensitive is committed. It is referenced by
-# api.secret.name in the values file:
+# The admin credentials Secret is synced from Vault by ESO
+# (platform/secrets/externalsecret-kargo-admin.yaml) and referenced by
+# api.secret.name in the values file. On a fresh cluster without Vault,
+# create it by hand once; ESO adopts it later:
 #
 #   pass=$(openssl rand -base64 48 | tr -d "=+/" | head -c 32); echo "$pass"
 #   kubectl create namespace kargo
