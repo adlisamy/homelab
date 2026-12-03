@@ -43,6 +43,31 @@ spec:
             kubeSchedulerAlerting: false
             kubeSchedulerRecording: false
             kubeProxy: false
+        # Lab alerts that fire earlier than the chart's NodeMemoryHighUtilization
+        # (>90 % for 15 min): on 2-3 GiB nodes the step from "tight" to
+        # "OOM loop" took minutes on 2026-12-03.
+        additionalPrometheusRulesMap:
+          lab-node-memory:
+            groups:
+              - name: lab-node-memory
+                rules:
+                  - alert: LabNodeMemoryLow
+                    expr: |
+                      node_memory_MemAvailable_bytes{job="node-exporter"}
+                        / node_memory_MemTotal_bytes{job="node-exporter"} < 0.15
+                    for: 5m
+                    labels:
+                      severity: warning
+                    annotations:
+                      summary: "Node {{ $labels.instance }} has less than 15 % memory available"
+                      description: "Check kubectl top pods on this node; requests may be below real usage."
+                  - alert: LabNodeOOMKill
+                    expr: increase(node_vmstat_oom_kill{job="node-exporter"}[5m]) > 0
+                    labels:
+                      severity: warning
+                    annotations:
+                      summary: "Kernel OOM killer fired on {{ $labels.instance }}"
+                      description: "A process was killed by the kernel, not by Kubernetes: run dmesg -T | grep -i oom on the node."
         prometheusOperator:
           resources:
             requests:
@@ -63,10 +88,14 @@ spec:
             retention: 3d
             retentionSize: 4GB
             walCompression: true
+            # Request = observed usage (656Mi on 2026-12-03), so the scheduler
+            # stops packing other pods next to it (see the 2026-12-03
+            # postmortem). Lower it again once high-cardinality metrics
+            # are dropped.
             resources:
               requests:
                 cpu: 150m
-                memory: 400Mi
+                memory: 512Mi
               limits:
                 memory: 1Gi
             storageSpec:
@@ -120,12 +149,14 @@ spec:
             accessModes:
               - ReadWriteOnce
             size: 2Gi
+          # The pod used 452Mi (Grafana + 2 sidecars) against a 512Mi limit
+          # on the main container: give it room before it gets OOM-killed.
           resources:
             requests:
               cpu: 50m
-              memory: 256Mi
+              memory: 384Mi
             limits:
-              memory: 512Mi
+              memory: 640Mi
           sidecar:
             resources:
               requests:
