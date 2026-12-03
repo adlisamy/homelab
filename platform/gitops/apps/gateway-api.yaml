@@ -27,8 +27,9 @@ spec:
     repoURL: https://github.com/kubernetes-sigs/gateway-api.git
     targetRevision: v1.5.1
     path: config/crd/standard
-    directory:
-      recurse: false
+    # No "directory: {recurse: false}" here: false is the default, so Argo CD
+    # drops the block from the stored Application and platform-root would
+    # report a permanent diff against Git.
   destination:
     server: https://kubernetes.default.svc
     namespace: default
